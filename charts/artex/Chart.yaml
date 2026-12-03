@@ -1,0 +1,6 @@
+apiVersion: v2
+name: artex
+description: ARTEX autonomous penetration testing platform (panel, sandbox runner, dind engine, PostgreSQL) for authorized internal engagements.
+type: application
+version: 0.1.0
+appVersion: "v0.7.1"

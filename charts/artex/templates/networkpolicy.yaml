@@ -1,0 +1,65 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Values.nameOverride }}
+  labels:
+    app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Console and recording proxy are only reached through the ingress
+    # controller (Cloudflare tunnel -> cloudflared -> Traefik).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - port: 8787
+          protocol: TCP
+        - port: 8788
+          protocol: TCP
+    # Panel -> PostgreSQL within the namespace.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+      ports:
+        - port: 5432
+          protocol: TCP
+  egress:
+    # Cluster DNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Panel -> PostgreSQL (service VIP resolves post-DNAT to the pod).
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+      ports:
+        - port: 5432
+          protocol: TCP
+    # Engagement egress: internet targets, LLM APIs, GHCR worker pulls. The
+    # cluster's own pod/service CIDRs, the homelab VM LAN and link-local
+    # metadata endpoints are excluded as a K8s-level backstop; ARTEX's
+    # per-task egress proxy (deny by default, operator-approved scope)
+    # remains the real boundary. Edit networkPolicy.blockedCIDRs in values
+    # if a target legitimately sits inside an excluded range.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml .Values.networkPolicy.blockedCIDRs | nindent 14 }}
+{{- end }}

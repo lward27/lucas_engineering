@@ -1,0 +1,107 @@
+nameOverride: artex
+
+# ARTEX upstream: https://github.com/BaaRai/ARTEX (AGPL-3.0).
+# All four images are published from the same v0.7.1 tag; digests are the
+# linux/amd64 manifests resolved from GHCR. Bump deliberately, together.
+panel:
+  image:
+    repository: ghcr.io/baarai/artex
+    tag: "v0.7.1"
+    digest: sha256:570d94608c3bfd96a48dedf48f54fdad520f67e8b2264983494eb618d98c8afc
+    pullPolicy: IfNotPresent
+  host: artex.lucas.engineering
+  # Cluster pod CIDR: Traefik/cloudflared pods set X-Forwarded-For; the login
+  # rate limiter trusts only these.
+  trustedProxies: "10.42.0.0/16"
+  # Name-only references; values are created out-of-band (never in git).
+  runnerTokenSecretName: artex-runner-token
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+# artex-runner drives a Docker engine (dind sidecar) to launch one disposable
+# artex-worker + artex-egress-proxy container pair per task (ARTEX_SANDBOX=required).
+runner:
+  image:
+    repository: ghcr.io/baarai/artex-runner
+    tag: "v0.7.1"
+    digest: sha256:ab3b71ae2714189804fc08a170ce4a670a13a57a7d855cc8b38dd8742f0ea624
+    pullPolicy: IfNotPresent
+  workerImage: "ghcr.io/baarai/artex-worker@sha256:a358b05e3dbf22aed0186257cafd5f347053afb7a31eb06c20f4db637fd7f4f8"
+  egressProxyImage: "ghcr.io/baarai/artex-egress-proxy@sha256:f14e01ad28ef1f44e610ae0cf97c0dd9e436cb9327b95177d659176dedfd80c7"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+sandbox:
+  dind:
+    image:
+      repository: docker
+      tag: "28-dind"
+      digest: sha256:9a06753d2401cd049b34cd27dbbc3e0db717d4c1db7bc7f2efad1c187e00bf5a
+      pullPolicy: IfNotPresent
+    # Ephemeral /var/lib/docker inside the dind container. Worker images are
+    # re-pulled from GHCR after a pod restart; task state lives on the data PVC.
+    storageSizeLimit: 20Gi
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "2"
+        memory: 6Gi
+
+postgresql:
+  image:
+    repository: postgres
+    tag: "16"
+    pullPolicy: IfNotPresent
+  database: artex
+  user: artex
+  secretName: artex-postgresql-auth
+  persistence:
+    storageClass: local-path
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+persistence:
+  # Panel runtime data: traffic index, task workspaces, transcripts, egress audit.
+  # Shared (same paths) by panel, runner and dind so worker volume mounts resolve.
+  data:
+    storageClass: local-path
+    size: 20Gi
+  # jwt.key / secret.key — losing this invalidates sessions and sealed secrets.
+  keys:
+    storageClass: local-path
+    size: 1Gi
+
+ingress:
+  className: traefik
+  clusterIssuer: letsencrypt-prod
+  tlsSecretName: artex-lucas-engineering-tls
+
+networkPolicy:
+  enabled: true
+  # Egress backstop: the pod may reach the internet (engagement targets, LLM
+  # APIs, GHCR) but not the cluster or the homelab LAN by default. Per-task
+  # scope is still enforced by ARTEX's own egress proxy (deny by default).
+  blockedCIDRs:
+    - 10.42.0.0/16
+    - 10.43.0.0/16
+    - 192.168.20.0/24
+    - 169.254.169.254/32
+    - 127.0.0.0/8

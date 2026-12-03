@@ -1,0 +1,258 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Values.nameOverride }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.nameOverride }}
+    app.kubernetes.io/component: panel
+    app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+spec:
+  serviceName: {{ .Values.nameOverride }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Values.nameOverride }}
+      app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Values.nameOverride }}
+        app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+    spec:
+      # Workers are terminated inside dind on pod stop; give the runner time
+      # to tear them down before SIGKILL.
+      terminationGracePeriodSeconds: 120
+      initContainers:
+        - name: wait-for-postgresql
+          image: "{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgresql.secretName }}
+                  key: postgres-password
+          command:
+            - sh
+            - -c
+            - |
+              until pg_isready -h {{ .Values.nameOverride }}-postgresql -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }}; do
+                sleep 2
+              done
+      containers:
+        # --- Panel: API + UI (8787) and recording proxy (8788). Holds the
+        # Postgres credentials, JWT/secret keys and LLM keys; never mounts the
+        # Docker socket. Agent commands execute in per-task worker containers
+        # via the runner (ARTEX_SANDBOX=required).
+        - name: artex
+          {{- if .Values.panel.image.digest }}
+          image: "{{ .Values.panel.image.repository }}@{{ .Values.panel.image.digest }}"
+          {{- else }}
+          image: "{{ .Values.panel.image.repository }}:{{ .Values.panel.image.tag }}"
+          {{- end }}
+          imagePullPolicy: {{ .Values.panel.image.pullPolicy }}
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          env:
+            - name: ARTEX_PG_HOST
+              value: {{ .Values.nameOverride }}-postgresql
+            - name: ARTEX_PG_PORT
+              value: "5432"
+            - name: ARTEX_PG_USER
+              value: {{ .Values.postgresql.user | quote }}
+            - name: ARTEX_PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgresql.secretName }}
+                  key: postgres-password
+            - name: ARTEX_PG_DBNAME
+              value: {{ .Values.postgresql.database | quote }}
+            - name: ARTEX_PG_SSLMODE
+              value: disable
+            - name: ARTEX_SANDBOX
+              value: required
+            - name: ARTEX_RUNNER_URL
+              value: http://127.0.0.1:8789
+            - name: ARTEX_RUNNER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.panel.runnerTokenSecretName }}
+                  key: runner-token
+            - name: ARTEX_JWT_KEY_DIR
+              value: /app/keys
+            - name: ARTEX_TRUSTED_PROXIES
+              value: {{ .Values.panel.trustedProxies | quote }}
+          ports:
+            - name: http
+              containerPort: 8787
+            - name: proxy
+              containerPort: 8788
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: keys
+              mountPath: /app/keys
+          resources:
+            {{- toYaml .Values.panel.resources | nindent 12 }}
+        # --- Sandbox runner: the only component talking to a Docker engine.
+        # Engine is the dind sidecar socket (emptyDir /var/run); it launches
+        # one artex-worker + artex-egress-proxy pair per task, labelled by
+        # artex.task=<id>, on internal per-task networks.
+        - name: artex-runner
+          {{- if .Values.runner.image.digest }}
+          image: "{{ .Values.runner.image.repository }}@{{ .Values.runner.image.digest }}"
+          {{- else }}
+          image: "{{ .Values.runner.image.repository }}:{{ .Values.runner.image.tag }}"
+          {{- end }}
+          imagePullPolicy: {{ .Values.runner.image.pullPolicy }}
+          env:
+            - name: DOCKER_SOCK
+              value: /var/run/docker.sock
+            - name: ARTEX_RUNNER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.panel.runnerTokenSecretName }}
+                  key: runner-token
+            - name: ARTEX_WORKER_IMAGE
+              value: {{ .Values.runner.workerImage | quote }}
+            - name: ARTEX_EGRESS_PROXY_IMAGE
+              value: {{ .Values.runner.egressProxyImage | quote }}
+            # Panel, runner and dind all mount the data PVC at /app/data, so
+            # the runner-side and engine-side (dind) workspace paths are equal
+            # and worker bind mounts resolve inside the engine.
+            - name: ARTEX_WORKSPACE_ROOT
+              value: /app/data/tasks
+            - name: ARTEX_HOST_WORKSPACE_ROOT
+              value: /app/data/tasks
+            - name: ARTEX_AUDIT_ROOT
+              value: /app/data/egress-audit
+            - name: ARTEX_HOST_AUDIT_ROOT
+              value: /app/data/egress-audit
+          ports:
+            - name: runner
+              containerPort: 8789
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'curl -fsS -H "Authorization: Bearer $ARTEX_RUNNER_TOKEN" http://127.0.0.1:8789/v1/health'
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'curl -fsS -H "Authorization: Bearer $ARTEX_RUNNER_TOKEN" http://127.0.0.1:8789/v1/health'
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: docker-sock
+              mountPath: /var/run
+          resources:
+            {{- toYaml .Values.runner.resources | nindent 12 }}
+        # --- Docker-in-Docker engine for per-task worker containers.
+        # Privileged by necessity (needs NET_ADMIN to build per-task bridge
+        # networks); the artex namespace is intentionally NOT in the baseline
+        # pod-security list in root-app for this reason. Worker containers
+        # themselves run hardened (uid 10001, read-only rootfs, cap-drop ALL)
+        # exactly as the runner configures them.
+        - name: dind
+          {{- if .Values.sandbox.dind.image.digest }}
+          image: "{{ .Values.sandbox.dind.image.repository }}@{{ .Values.sandbox.dind.image.digest }}"
+          {{- else }}
+          image: "{{ .Values.sandbox.dind.image.repository }}:{{ .Values.sandbox.dind.image.tag }}"
+          {{- end }}
+          imagePullPolicy: {{ .Values.sandbox.dind.image.pullPolicy }}
+          securityContext:
+            privileged: true
+          env:
+            - name: DOCKER_TLS_CERTDIR
+              value: ""
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - docker info > /dev/null
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - docker info > /dev/null
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          volumeMounts:
+            - name: docker-sock
+              mountPath: /var/run
+            - name: docker-graph
+              mountPath: /var/lib/docker
+            - name: data
+              mountPath: /app/data
+          resources:
+            {{- toYaml .Values.sandbox.dind.resources | nindent 12 }}
+      volumes:
+        - name: docker-sock
+          emptyDir: {}
+        - name: docker-graph
+          emptyDir:
+            sizeLimit: {{ .Values.sandbox.dind.storageSizeLimit }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: {{ .Values.persistence.data.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.data.size }}
+    - metadata:
+        name: keys
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: {{ .Values.persistence.keys.storageClass }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.keys.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.nameOverride }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.nameOverride }}
+    app.kubernetes.io/component: panel
+    app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ .Values.nameOverride }}
+    app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+  ports:
+    - name: http
+      port: 8787
+      targetPort: http
+    - name: proxy
+      port: 8788
+      targetPort: proxy
