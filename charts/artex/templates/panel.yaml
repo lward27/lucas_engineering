@@ -23,6 +23,22 @@ spec:
       # to tear them down before SIGKILL.
       terminationGracePeriodSeconds: 120
       initContainers:
+        # k3s local-path provisions volume directories 0777; ARTEX's agent
+        # isolation self-test fail-closes when the executor uid can create
+        # entries in /app/data, so tighten the volume roots before the panel
+        # starts. The panel itself prepares (and owns) every directory the
+        # executor is meant to write below /app/data.
+        - name: data-permissions
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - chmod 0755 /app/data && chmod 0700 /app/keys
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: keys
+              mountPath: /app/keys
         - name: wait-for-postgresql
           image: "{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
           imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
