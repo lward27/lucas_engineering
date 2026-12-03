@@ -176,6 +176,8 @@ spec:
                 - 'curl -fsS -H "Authorization: Bearer $ARTEX_RUNNER_TOKEN" http://127.0.0.1:8789/v1/health'
             initialDelaySeconds: 20
             periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
           volumeMounts:
             - name: data
               mountPath: /app/data
@@ -215,8 +217,10 @@ spec:
                 - sh
                 - -c
                 - docker info > /dev/null
-            initialDelaySeconds: 20
+            initialDelaySeconds: 45
             periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
           volumeMounts:
             - name: docker-sock
               mountPath: /var/run
