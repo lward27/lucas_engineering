@@ -28,8 +28,23 @@ puts "json validation ok: #{json_files.length} files"
 
 forbidden = []
 retired_runtime = "open" + "claw"
+# Immutable operation receipts intentionally preserve the retired runtime's history.
+historical_retirement_evidence = %w[
+  docs/operations/ASTRA-APPLICATION-REMOVAL-VALIDATION.json
+  docs/operations/ASTRA-APPLICATION-RETENTION-OBSERVED.json
+  docs/operations/ASTRA-APPLICATION-RETIREMENT-BASELINE.json
+  docs/operations/ASTRA-APPLICATION-RETIREMENT-OBSERVED.json
+  docs/operations/ASTRA-APPLICATION-RETIREMENT.md
+  docs/operations/ASTRA-PURGE-INITIAL-DELETE-OBSERVATION.json
+  docs/operations/ASTRA-RETIRED-DATA-DELETE-DRY-RUN.json
+  docs/operations/ASTRA-RETIRED-DATA-PURGE-PREFLIGHT.json
+  docs/operations/ASTRA-RETIRED-DATA-PURGE-VERIFIED.json
+  docs/operations/ASTRA-RETIRED-DATA-PURGE.md
+  docs/operations/ASTRA-RETIRED-PVC-PURGE-RECEIPT.json
+].freeze
 Dir.glob(File.join(ROOT, "{agent-skills,cluster,docs,diagrams}/**/*")).each do |path|
   next unless File.file?(path)
+  next if historical_retirement_evidence.include?(path.delete_prefix("#{ROOT}/"))
 
   text = File.read(path)
   forbidden << path if text.downcase.include?(retired_runtime)
