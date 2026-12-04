@@ -1,6 +1,6 @@
 traefik:
   image:
-    tag: v3.7.16@sha256:c8a121e4bb1347e8fd52657fab12f2cb70b68f8a018895e2068f92c9e519b9c2
+    tag: v3.7.20@sha256:cb035e329ea90292290e0199a062aa9bbc78e427356a63a0f8d31e40b058b3bb
 
   deployment:
     replicas: 2
