@@ -1,3 +1,4 @@
+{{- if not (and .Values.postgresql18.enabled .Values.postgresql18.migrationJob.enabled) }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -9,7 +10,7 @@ metadata:
   annotations:
     argocd.argoproj.io/hook: Sync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
-    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-wave: {{ if and .Values.postgresql18.enabled (eq .Values.backend.databaseHost .Values.postgresql18.migrationJob.targetHost) }}"1"{{ else }}"3"{{ end }}
 spec:
   backoffLimit: 6
   template:
@@ -34,13 +35,13 @@ spec:
             - sh
             - -c
             - |
-              until pg_isready -h {{ .Values.nameOverride }}-postgresql -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }}; do
+              until pg_isready -h {{ .Values.backend.databaseHost }} -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }}; do
                 sleep 2
               done
-              until psql -h {{ .Values.nameOverride }}-postgresql -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }} -Atc "select to_regclass('exp_tables.customer') is not null and to_regclass('public.permission_urlpermission') is not null" | grep -q t; do
+              until psql -h {{ .Values.backend.databaseHost }} -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }} -Atc "select to_regclass('exp_tables.customer') is not null and to_regclass('public.permission_urlpermission') is not null" | grep -q t; do
                 sleep 5
               done
-              psql -v ON_ERROR_STOP=1 -h {{ .Values.nameOverride }}-postgresql -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }} -f /seed/seed.sql
+              psql -v ON_ERROR_STOP=1 -h {{ .Values.backend.databaseHost }} -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }} -f /seed/seed.sql
           volumeMounts:
             - name: seed
               mountPath: /seed
@@ -48,3 +49,4 @@ spec:
         - name: seed
           configMap:
             name: {{ .Values.nameOverride }}-seed
+{{- end }}
