@@ -116,7 +116,7 @@ spec:
     spec:
       containers:
       - name: scraper-manager-worker
-        image: registry.lucas.engineering/scraper_manager:latest
+        image: registry.lucas.engineering/scraper_manager@sha256:c1412eb1152ad0f13af68c595f3dce4cb69154a6457635fc0226a4052dcae11e
         imagePullPolicy: Always
         ports:
         - containerPort: 8080
