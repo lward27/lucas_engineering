@@ -52,10 +52,10 @@ postgresql:
       cpu: 1000m
       memory: 1Gi
 
-# Staged major-version migration target. Keep disabled until the documented
-# maintenance sequence explicitly enables the isolated PG18 workload.
+# Provision the isolated PG18 target separately; keep the copy Job disabled
+# until a fresh backup and separately approved migration stage.
 postgresql18:
-  enabled: false
+  enabled: true
   image:
     repository: docker.io/library/postgres
     digest: sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
