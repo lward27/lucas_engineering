@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Values.nameOverride }}-backend
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ if and .Values.postgresql18.enabled .Values.postgresql18.migrationJob.enabled }}"-1"{{ else if and .Values.postgresql18.enabled (eq .Values.backend.databaseHost .Values.postgresql18.migrationJob.targetHost) }}"2"{{ else }}"0"{{ end }}
   labels:
     app.kubernetes.io/name: {{ .Values.nameOverride }}-backend
     app.kubernetes.io/component: backend
@@ -33,7 +35,7 @@ spec:
             - sh
             - -c
             - |
-              until pg_isready -h {{ .Values.nameOverride }}-postgresql -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }}; do
+              until pg_isready -h {{ .Values.backend.databaseHost }} -U {{ .Values.postgresql.user }} -d {{ .Values.postgresql.database }}; do
                 sleep 2
               done
       containers:
@@ -69,7 +71,7 @@ spec:
             - name: DEFAULT_DATABASE_NAME
               value: {{ .Values.postgresql.database | quote }}
             - name: DEFAULT_DATABASE_HOST
-              value: {{ .Values.nameOverride }}-postgresql
+              value: {{ .Values.backend.databaseHost }}
             - name: DEFAULT_DATABASE_PORT
               value: "5432"
             - name: DEFAULT_DATABASE_USER
@@ -82,7 +84,7 @@ spec:
             - name: CLS_DATABASE_NAME
               value: {{ .Values.postgresql.database | quote }}
             - name: CLS_DATABASE_HOST
-              value: {{ .Values.nameOverride }}-postgresql
+              value: {{ .Values.backend.databaseHost }}
             - name: CLS_DATABASE_PORT
               value: "5432"
             - name: CLS_DATABASE_USER

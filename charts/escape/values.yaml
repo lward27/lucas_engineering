@@ -24,6 +24,7 @@ backend:
   host: escape-api.lucas.engineering
   secretName: escape-backend-secret
   databaseSecretName: escape-postgresql-auth
+  databaseHost: escape-postgresql
   resources:
     requests:
       cpu: 100m
@@ -50,6 +51,39 @@ postgresql:
     limits:
       cpu: 1000m
       memory: 1Gi
+
+# Staged major-version migration target. Keep disabled until the documented
+# maintenance sequence explicitly enables the isolated PG18 workload.
+postgresql18:
+  enabled: false
+  image:
+    repository: docker.io/library/postgres
+    digest: sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    pullPolicy: IfNotPresent
+  database: escape
+  user: postgres
+  secretName: escape-postgresql-auth
+  persistence:
+    storageClass: local-path
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  migrationJob:
+    enabled: false
+    sourceHost: escape-postgresql
+    targetHost: escape-postgresql18
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
 
 ingress:
   className: traefik

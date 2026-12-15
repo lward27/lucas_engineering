@@ -26,6 +26,13 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/part-of: {{ .Values.nameOverride }}
+        {{ if and .Values.postgresql18.enabled .Values.postgresql18.migrationJob.enabled }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .Values.nameOverride }}-postgresql18-migration
+              app.kubernetes.io/component: migration
+              app.kubernetes.io/part-of: {{ .Values.nameOverride }}-migration
+        {{ end }}
       ports:
         - port: 5432
           protocol: TCP
@@ -34,6 +41,11 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: {{ .Values.nameOverride }}-postgresql
+        {{ if .Values.postgresql18.enabled }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .Values.nameOverride }}-postgresql18
+        {{ end }}
       ports:
         - port: 5432
           protocol: TCP
