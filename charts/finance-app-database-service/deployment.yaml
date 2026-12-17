@@ -41,7 +41,7 @@ spec:
           sizeLimit: 128Mi
       containers:
       - name: finance-app-database-service
-        image: registry.lucas.engineering/finance_app_database_service@sha256:dfda532b4916fd31e0ecf82e13f87c595dcedb9c70b18d4ef45ac11bc7c302b8
+        image: registry.lucas.engineering/finance_app_database_service@sha256:b67bfbc1937e929fe4e9db9b5243858717375876e9c6eedc2c0678500c2114da
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
@@ -158,7 +158,7 @@ spec:
           sizeLimit: 128Mi
       containers:
       - name: advance-worker
-        image: registry.lucas.engineering/finance_app_database_service@sha256:dfda532b4916fd31e0ecf82e13f87c595dcedb9c70b18d4ef45ac11bc7c302b8
+        image: registry.lucas.engineering/finance_app_database_service@sha256:b67bfbc1937e929fe4e9db9b5243858717375876e9c6eedc2c0678500c2114da
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
